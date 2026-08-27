@@ -1,0 +1,253 @@
+import { useEffect, useMemo, useState } from "react";
+import { samplePets } from "./data/sample-pets";
+import { DEFAULT_FILTERS, filterPets, sortPets } from "./domain/filter";
+import { evaluateListings } from "./domain/valuation";
+import { IMPORT_TEMPLATE, parseListings } from "./utils/import";
+import {
+  CATEGORY_LABELS,
+  type EvaluatedPet,
+  type FilterState,
+  type PetCategory,
+  type PetListing,
+  type SortKey,
+} from "./types";
+
+const STORAGE_KEY = "ling-shou-compass-imports-v1";
+const categories = Object.keys(CATEGORY_LABELS) as PetCategory[];
+const money = (value: number) => `¥${value.toLocaleString("zh-CN")}`;
+
+function readStoredPets(): PetListing[] {
+  try {
+    const value = localStorage.getItem(STORAGE_KEY);
+    return value ? (JSON.parse(value) as PetListing[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function RangeField({
+  label,
+  value,
+  onChange,
+  suffix,
+  min = 0,
+  max,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  suffix?: string;
+  min?: number;
+  max?: number;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <span className="number-box">
+        <input
+          type="number"
+          value={value}
+          min={min}
+          max={max}
+          onChange={(event) => onChange(Number(event.target.value) || 0)}
+        />
+        {suffix && <em>{suffix}</em>}
+      </span>
+    </label>
+  );
+}
+
+function ScoreRing({ value }: { value: number }) {
+  return (
+    <div className={`score-ring ${value >= 85 ? "excellent" : value >= 70 ? "good" : "fair"}`} style={{ "--score": value } as React.CSSProperties}>
+      <strong>{value}</strong>
+      <span>评分</span>
+    </div>
+  );
+}
+
+function DetailPanel({ item, onClose }: { item: EvaluatedPet; onClose: () => void }) {
+  const { listing: pet, score, valuation, classification } = item;
+  return (
+    <div className="drawer-backdrop" role="presentation" onMouseDown={onClose}>
+      <aside className="detail-drawer" role="dialog" aria-modal="true" aria-label={`${pet.name}详情`} onMouseDown={(event) => event.stopPropagation()}>
+        <button className="close-button" onClick={onClose} aria-label="关闭">×</button>
+        <div className="drawer-kicker">{CATEGORY_LABELS[classification.primary]} · 识别置信度 {classification.confidence}%</div>
+        <h2>{pet.name}</h2>
+        <p className="drawer-subtitle">{pet.model} · {pet.level}级 · 成长 {pet.growth.toFixed(3)}</p>
+
+        <div className="valuation-card">
+          <div><span>挂牌价</span><strong>{money(pet.price)}</strong></div>
+          <div><span>模型估价</span><strong>{money(valuation.estimate)}</strong></div>
+          <div><span>估价区间</span><strong>{money(valuation.low)}–{money(valuation.high)}</strong></div>
+          <div><span>参考可靠度</span><strong>{valuation.confidence} · {valuation.comparableCount} 个相似样本</strong></div>
+        </div>
+
+        <section className="drawer-section">
+          <div className="section-heading"><h3>评分拆解</h3><span>{score.total}/100</span></div>
+          <div className="breakdown-list">
+            {score.breakdown.map((row) => (
+              <div className="breakdown-row" key={row.label}>
+                <div><span>{row.label}</span><small>{row.note}</small></div>
+                <div className="progress"><i style={{ width: `${(row.points / row.maxPoints) * 100}%` }} /></div>
+                <b>{row.points}/{row.maxPoints}</b>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="drawer-section">
+          <h3>技能与特殊能力</h3>
+          <div className="skill-cloud">
+            {pet.specialSkills.map((skill) => <span className="skill special" key={skill}>{skill}</span>)}
+            {pet.skills.map((skill) => <span className="skill" key={skill}>{skill}</span>)}
+            {pet.setBonus && <span className="skill set">套装 · {pet.setBonus}</span>}
+          </div>
+        </section>
+
+        <section className="drawer-section">
+          <h3>资质与成品度</h3>
+          <div className="aptitude-grid">
+            <span>攻击资质 <b>{pet.aptitudes.attack}</b></span><span>防御资质 <b>{pet.aptitudes.defense}</b></span>
+            <span>体力资质 <b>{pet.aptitudes.health}</b></span><span>法力资质 <b>{pet.aptitudes.mana}</b></span>
+            <span>速度资质 <b>{pet.aptitudes.speed}</b></span><span>躲闪资质 <b>{pet.aptitudes.dodge}</b></span>
+            <span>进阶等级 <b>{pet.advancement.enabled ? pet.advancement.level : "未进阶"}</b></span><span>特性 <b>{pet.trait?.name ?? "无"}</b></span>
+          </div>
+        </section>
+
+        <div className="drawer-note">估价仅依据当前导入样本和规则模型，不代表真实成交价。购买前请复核技能、属性、宠装与商品状态。</div>
+        {pet.url && <a className="primary-action full" href={pet.url} target="_blank" rel="noreferrer">打开商品链接 ↗</a>}
+      </aside>
+    </div>
+  );
+}
+
+function ImportDialog({
+  onClose,
+  onImport,
+}: {
+  onClose: () => void;
+  onImport: (items: PetListing[]) => void;
+}) {
+  const [text, setText] = useState(IMPORT_TEMPLATE);
+  const [error, setError] = useState("");
+  const submit = () => {
+    try {
+      const items = parseListings(text);
+      if (items.some((item) => !item.price || !item.level)) throw new Error("等级和售价必须大于 0");
+      onImport(items);
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "导入失败");
+    }
+  };
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+      <section className="import-modal" role="dialog" aria-modal="true" aria-label="导入召唤兽" onMouseDown={(event) => event.stopPropagation()}>
+        <button className="close-button" onClick={onClose} aria-label="关闭">×</button>
+        <div className="drawer-kicker">本地解析，不上传账号信息</div>
+        <h2>导入召唤兽</h2>
+        <p>支持 JSON 数组、CSV/TSV，或下面这种“字段：值”文本。可把商品链接一起保存，系统不会请求未授权接口。</p>
+        <textarea aria-label="召唤兽数据" value={text} onChange={(event) => { setText(event.target.value); setError(""); }} spellCheck={false} />
+        {error && <div className="error-message">{error}</div>}
+        <div className="modal-actions"><button className="ghost-button" onClick={() => setText(IMPORT_TEMPLATE)}>恢复模板</button><button className="primary-action" onClick={submit}>解析并加入列表</button></div>
+      </section>
+    </div>
+  );
+}
+
+export default function App() {
+  const [customPets, setCustomPets] = useState<PetListing[]>(readStoredPets);
+  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [sort, setSort] = useState<SortKey>("value");
+  const [selected, setSelected] = useState<EvaluatedPet | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(customPets)), [customPets]);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => event.key === "Escape" && (setSelected(null), setShowImport(false));
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
+
+  const evaluated = useMemo(() => evaluateListings([...samplePets, ...customPets]), [customPets]);
+  const visible = useMemo(() => sortPets(filterPets(evaluated, filters), sort), [evaluated, filters, sort]);
+  const bargains = evaluated.filter((item) => item.valuation.undervaluedPercent >= 12 && item.score.total >= 75);
+  const averageIndex = Math.round(evaluated.reduce((sum, item) => sum + item.valuation.valueIndex, 0) / evaluated.length);
+  const update = <K extends keyof FilterState>(key: K, value: FilterState[K]) => setFilters((current) => ({ ...current, [key]: value }));
+  const toggleCategory = (category: PetCategory) => update("categories", filters.categories.includes(category) ? filters.categories.filter((item) => item !== category) : [...filters.categories, category]);
+  const addImported = (items: PetListing[]) => setCustomPets((current) => [...items.map((item) => ({ ...item, source: "import" as const })), ...current]);
+
+  return (
+    <div className={filters.bargainMode ? "app bargain-active" : "app"}>
+      <header className="topbar">
+        <div className="brand"><span className="brand-mark">灵</span><div><strong>灵兽罗盘</strong><small>藏宝阁召唤兽估价与筛选</small></div></div>
+        <nav><a href="#market">市场</a><a href="#method">估价说明</a><button className="import-button" onClick={() => setShowImport(true)}>＋ 导入商品</button></nav>
+      </header>
+
+      <main>
+        <section className="hero">
+          <div className="hero-copy">
+            <span className="eyebrow">109 五开 · 任务宠选购台</span>
+            <h1>把几百只宝宝，<br /><em>缩成真正值得看的几只。</em></h1>
+            <p>自动识别须弥、血攻、全力、耐攻与特殊攻宠。按同类样本估价，再用速度、法伤、技能和低估比例一键筛选。</p>
+            <div className="hero-actions"><button className="primary-action" onClick={() => document.getElementById("market")?.scrollIntoView({ behavior: "smooth" })}>开始筛选</button><button className="text-action" onClick={() => setShowImport(true)}>粘贴一只宝宝 →</button></div>
+          </div>
+          <div className="hero-orbit" aria-hidden="true"><div className="orbital-ring ring-one" /><div className="orbital-ring ring-two" /><div className="compass-core"><span>性价比</span><strong>{Math.max(...evaluated.map((item) => item.valuation.valueIndex))}</strong><small>当前最高指数</small></div><i className="spark s1" /><i className="spark s2" /><i className="spark s3" /></div>
+        </section>
+
+        <section className="summary-grid" aria-label="数据概览">
+          <div><span>已分析商品</span><strong>{evaluated.length}</strong><small>含 {customPets.length} 条自有数据</small></div>
+          <div><span>捡漏候选</span><strong>{bargains.length}</strong><small>评分 ≥75 且低估 ≥12%</small></div>
+          <div><span>市场均值</span><strong>{averageIndex}</strong><small>性价比指数 · 100为正常</small></div>
+          <div><span>估价方式</span><strong className="method-label">同类近邻</strong><small>规则评分 + 加权中位数</small></div>
+        </section>
+
+        <section className="workspace" id="market">
+          <button className="mobile-filter-button" onClick={() => setSidebarOpen((value) => !value)}>☷ 筛选条件</button>
+          <aside className={`filters ${sidebarOpen ? "open" : ""}`}>
+            <div className="filter-title"><div><span>筛选器</span><small>{visible.length} / {evaluated.length} 只符合</small></div><button onClick={() => setFilters(DEFAULT_FILTERS)}>重置</button></div>
+            <label className="search-box"><span>⌕</span><input aria-label="搜索召唤兽" placeholder="名称、造型或技能" value={filters.query} onChange={(event) => update("query", event.target.value)} /></label>
+
+            <div className="filter-group"><h3>流派</h3><div className="category-chips">{categories.filter((category) => category !== "general").map((category) => <button key={category} className={filters.categories.includes(category) ? "active" : ""} onClick={() => toggleCategory(category)}>{CATEGORY_LABELS[category]}</button>)}</div></div>
+
+            <div className="filter-group"><h3>价格与等级</h3><div className="two-columns"><RangeField label="最低价" value={filters.minPrice} onChange={(value) => update("minPrice", value)} suffix="元" /><RangeField label="预算上限" value={filters.maxPrice} onChange={(value) => update("maxPrice", value)} suffix="元" /></div><div className="two-columns"><RangeField label="最低等级" value={filters.minLevel} onChange={(value) => update("minLevel", value)} max={180} /><RangeField label="最高等级" value={filters.maxLevel} onChange={(value) => update("maxLevel", value)} max={180} /></div></div>
+
+            <div className="filter-group"><h3>任务门槛</h3><label className="switch-row"><span><b>须弥真言必选</b><small>只保留须弥法宠</small></span><input type="checkbox" checked={filters.requireXumi} onChange={(event) => update("requireXumi", event.target.checked)} /><i /></label><RangeField label="最低速度" value={filters.minSpeed} onChange={(value) => update("minSpeed", value)} /><RangeField label="最低法伤" value={filters.minMagicDamage} onChange={(value) => update("minMagicDamage", value)} /><label className="field"><span>必须包含技能</span><input className="plain-input" placeholder="高魔心, 高法暴" value={filters.requiredSkills.join(",")} onChange={(event) => update("requiredSkills", event.target.value.split(/[,，]/).map((value) => value.trim()).filter(Boolean))} /></label></div>
+
+            <div className="filter-group"><h3>价值要求</h3><RangeField label="最低评分" value={filters.minScore} onChange={(value) => update("minScore", value)} suffix="分" max={100} /><RangeField label="最低低估" value={filters.minUndervalued} onChange={(value) => update("minUndervalued", value)} suffix="%" min={-100} max={90} /></div>
+
+            <button className={`bargain-toggle ${filters.bargainMode ? "active" : ""}`} onClick={() => update("bargainMode", !filters.bargainMode)} aria-pressed={filters.bargainMode}><span>◇</span><div><b>捡漏模式</b><small>自动启用 75分 / 低估12% 门槛</small></div><i>{filters.bargainMode ? "ON" : "OFF"}</i></button>
+          </aside>
+
+          <div className="market-panel">
+            <div className="market-head"><div><span className="eyebrow">实时结果</span><h2>{filters.bargainMode ? "捡漏候选" : "召唤兽市场"}</h2><p>估价随当前样本自动重算，结果仅供比价。</p></div><label>排序<select aria-label="排序方式" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}><option value="value">性价比优先</option><option value="score">评分优先</option><option value="price-low">价格从低到高</option><option value="price-high">价格从高到低</option><option value="speed">速度优先</option><option value="magicDamage">法伤优先</option></select></label></div>
+
+            <div className="pet-table" role="table" aria-label="召唤兽估价列表">
+              <div className="table-header" role="row"><span>召唤兽</span><span>核心面板</span><span>挂牌 / 估价</span><span>性价比</span><span>综合评分</span><span /></div>
+              {visible.map((item) => {
+                const pet = item.listing;
+                return <article className="pet-row" role="row" key={pet.id}>
+                  <div className="pet-identity"><div className={`pet-avatar cat-${item.classification.primary}`}><span>{pet.model.slice(0, 1)}</span></div><div><div className="pet-name"><strong>{pet.name}</strong>{pet.source === "import" && <i>已导入</i>}</div><span>{pet.model} · {pet.level}级 · {CATEGORY_LABELS[item.classification.primary]}</span><div className="mini-skills">{pet.specialSkills.slice(0, 1).map((skill) => <b key={skill}>{skill}</b>)}{pet.skills.slice(0, 3).map((skill) => <em key={skill}>{skill.replace("高级", "高")}</em>)}</div></div></div>
+                  <div className="stat-stack"><span><small>气血</small><b>{pet.stats.hp}</b></span><span><small>攻击</small><b>{pet.stats.attack}</b></span><span><small>法伤</small><b>{pet.stats.magicDamage}</b></span><span><small>速度</small><b>{pet.stats.speed}</b></span></div>
+                  <div className="price-stack"><strong>{money(pet.price)}</strong><span>估 {money(item.valuation.estimate)}</span><small>{item.valuation.confidence}置信 · {item.valuation.comparableCount} 个近邻</small></div>
+                  <div className={`value-badge ${item.valuation.valueIndex >= 115 ? "hot" : item.valuation.valueIndex < 95 ? "cold" : ""}`}><strong>{item.valuation.valueIndex}</strong><span>性价比指数</span><small>{item.valuation.undervaluedPercent > 0 ? `低估 ${item.valuation.undervaluedPercent}%` : `溢价 ${Math.abs(item.valuation.undervaluedPercent)}%`}</small></div>
+                  <ScoreRing value={item.score.total} />
+                  <button className="detail-button" onClick={() => setSelected(item)}>详情 <span>→</span></button>
+                </article>;
+              })}
+              {visible.length === 0 && <div className="empty-state"><span>∅</span><h3>没有符合条件的召唤兽</h3><p>试着降低评分、速度或低估比例，或者关闭捡漏模式。</p><button onClick={() => setFilters(DEFAULT_FILTERS)}>清空筛选</button></div>}
+            </div>
+          </div>
+        </section>
+
+        <section className="method-section" id="method"><span className="eyebrow">方法与边界</span><h2>它怎么判断一只宝宝值不值？</h2><div className="method-grid"><article><i>01</i><h3>先识别流派</h3><p>特殊技能优先，结合气血、攻击、防资和技能组识别任务定位，避免须弥和攻宠共用一把尺。</p></article><article><i>02</i><h3>再做规则评分</h3><p>须弥重点看须弥、高魔心、大法、法伤与速度；攻宠则转向攻击、生存、技能组和底子。</p></article><article><i>03</i><h3>最后找同类估价</h3><p>寻找类别、等级、面板和评分接近的商品，用相似度加权中位数估价，减少单个异常价影响。</p></article></div><div className="method-disclaimer"><b>第一版数据边界</b><p>系统只分析你明确导入或页面内置的演示数据，不调用藏宝阁未授权接口，也不会代替你登录。真实使用时请从已登录页面复制可见数据后导入。</p></div></section>
+      </main>
+
+      <footer><div className="brand"><span className="brand-mark">灵</span><div><strong>灵兽罗盘</strong><small>买之前，先让数据说话。</small></div></div><span>本工具与网易、梦幻西游及藏宝阁无隶属或合作关系。</span></footer>
+      {selected && <DetailPanel item={selected} onClose={() => setSelected(null)} />}
+      {showImport && <ImportDialog onClose={() => setShowImport(false)} onImport={addImported} />}
+    </div>
+  );
+}
