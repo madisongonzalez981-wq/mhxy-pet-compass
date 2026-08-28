@@ -36,6 +36,24 @@ const BLOOD_ATTACK_109_PRESET: FilterState = {
   minScore: 70,
 };
 
+const MAGIC_109_PRESET: FilterState = {
+  ...DEFAULT_FILTERS,
+  categories: ["task-magic", "resistant-magic"],
+  maxPrice: 650,
+  maxLevel: 119,
+  minMagicDamage: 1100,
+  minScore: 70,
+};
+
+const SPEED_BLOOD_PRESET: FilterState = {
+  ...DEFAULT_FILTERS,
+  categories: ["speed-blood"],
+  maxPrice: 800,
+  maxLevel: 119,
+  minSpeed: 600,
+  minScore: 70,
+};
+
 function readStoredPets(): PetListing[] {
   try {
     const value = localStorage.getItem(STORAGE_KEY);
@@ -270,7 +288,7 @@ export default function App() {
           <div className="hero-copy">
             <span className="eyebrow">109 五开 · 任务宠选购台</span>
             <h1>把几百只宝宝，<br /><em>缩成真正值得看的几只。</em></h1>
-            <p>自动识别须弥、血攻、全力、耐攻与特殊攻宠。按同类样本估价，再用速度、法伤、技能和低估比例一键筛选。</p>
+            <p>自动识别须弥、普通法宠、耐法、血攻、全力、耐攻、配速、纯血与特殊召唤兽。每种流派单独评分，再按同类样本估价。</p>
             <div className="hero-actions"><button className="primary-action" onClick={() => document.getElementById("market")?.scrollIntoView({ behavior: "smooth" })}>开始筛选</button><button className="text-action" onClick={() => setShowImport(true)}>粘贴一只宝宝 →</button></div>
           </div>
           <div className="hero-orbit" aria-hidden="true"><div className="orbital-ring ring-one" /><div className="orbital-ring ring-two" /><div className="compass-core"><span>性价比</span><strong>{Math.max(...evaluated.map((item) => item.valuation.valueIndex))}</strong><small>当前最高指数</small></div><i className="spark s1" /><i className="spark s2" /><i className="spark s3" /></div>
@@ -288,6 +306,8 @@ export default function App() {
           <div className="quick-actions">
             <button onClick={() => applyPreset(XUMI_109_PRESET)}><i>法</i><span><b>109 五开须弥</b><small>≤700 · 速度≥300 · 法伤≥1250</small></span></button>
             <button onClick={() => applyPreset(BLOOD_ATTACK_109_PRESET)}><i>攻</i><span><b>109 任务血攻</b><small>≤650 · 评分≥70</small></span></button>
+            <button onClick={() => applyPreset(MAGIC_109_PRESET)}><i>灵</i><span><b>普通法宠 / 耐法</b><small>≤650 · 法伤≥1100 · 评分≥70</small></span></button>
+            <button onClick={() => applyPreset(SPEED_BLOOD_PRESET)}><i>速</i><span><b>高速配速血宠</b><small>≤800 · 速度≥600 · 评分≥70</small></span></button>
             <button onClick={() => setShowImport(true)}><i>＋</i><span><b>导入藏宝阁商品</b><small>JSON、表格或复制文本</small></span></button>
             <button disabled={customPets.length === 0} onClick={() => downloadListings(customPets)}><i>↓</i><span><b>导出我的数据</b><small>{customPets.length ? `${customPets.length} 条本地记录` : "暂无可导出记录"}</small></span></button>
           </div>
@@ -318,7 +338,7 @@ export default function App() {
               {visible.map((item) => {
                 const pet = item.listing;
                 return <article className="pet-row" role="row" key={pet.id}>
-                  <div className="pet-identity"><div className={`pet-avatar cat-${item.classification.primary}`}><span>{pet.model.slice(0, 1)}</span></div><div><div className="pet-name"><strong>{pet.name}</strong>{pet.source === "import" && <i>已导入</i>}<button className={favoriteIds.includes(pet.id) ? "favorite-button active" : "favorite-button"} aria-label={`${favoriteIds.includes(pet.id) ? "取消收藏" : "收藏"} ${pet.name}`} onClick={() => toggleFavorite(pet.id)}>{favoriteIds.includes(pet.id) ? "★" : "☆"}</button></div><span>{pet.model} · {pet.level}级 · {CATEGORY_LABELS[item.classification.primary]}</span><div className="mini-skills">{pet.specialSkills.slice(0, 1).map((skill) => <b key={skill}>{skill}</b>)}{pet.skills.slice(0, 3).map((skill) => <em key={skill}>{skill.replace("高级", "高")}</em>)}</div></div></div>
+                  <div className="pet-identity"><div className={`pet-avatar cat-${item.classification.primary}`}><span>{pet.model.slice(0, 1)}</span></div><div><div className="pet-name"><strong>{pet.name}</strong>{pet.source === "import" && <i>已导入</i>}<button className={favoriteIds.includes(pet.id) ? "favorite-button active" : "favorite-button"} aria-label={`${favoriteIds.includes(pet.id) ? "取消收藏" : "收藏"} ${pet.name}`} onClick={() => toggleFavorite(pet.id)}>{favoriteIds.includes(pet.id) ? "★" : "☆"}</button></div><span>{pet.model} · {pet.level}级 · {CATEGORY_LABELS[item.classification.primary]}</span><div className="mini-skills">{pet.specialSkills.slice(0, 2).map((skill) => <b key={skill}>{skill}</b>)}{pet.skills.slice(0, 3).map((skill) => <em key={skill}>{skill.replace("高级", "高")}</em>)}</div></div></div>
                   <div className="stat-stack"><span><small>气血</small><b>{pet.stats.hp}</b></span><span><small>攻击</small><b>{pet.stats.attack}</b></span><span><small>法伤</small><b>{pet.stats.magicDamage}</b></span><span><small>速度</small><b>{pet.stats.speed}</b></span></div>
                   <div className="price-stack"><strong>{money(pet.price)}</strong><span>估 {money(item.valuation.estimate)}</span><small>{item.valuation.confidence}置信 · {item.valuation.comparableCount} 个近邻</small></div>
                   <div className={`value-badge ${item.valuation.valueIndex >= 115 ? "hot" : item.valuation.valueIndex < 95 ? "cold" : ""}`}><strong>{item.valuation.valueIndex}</strong><span>性价比指数</span><small>{item.valuation.undervaluedPercent > 0 ? `低估 ${item.valuation.undervaluedPercent}%` : `溢价 ${Math.abs(item.valuation.undervaluedPercent)}%`}</small></div>

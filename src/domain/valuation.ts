@@ -4,9 +4,14 @@ import type { EvaluatedPet, PetCategory, PetListing, ValuationResult } from "../
 
 const BASELINES: Record<PetCategory, number> = {
   xumi: 620,
+  "task-magic": 360,
+  "resistant-magic": 520,
   "blood-attack": 420,
   "all-out": 360,
   "resistant-attack": 560,
+  "speed-blood": 450,
+  tank: 380,
+  diting: 2200,
   shane: 900,
   lipi: 1250,
   barrier: 720,
@@ -22,7 +27,13 @@ function featureDistance(target: EvaluatedPet, peer: EvaluatedPet): number {
   const categoryPenalty = target.classification.primary === peer.classification.primary ? 0 : 0.65;
   const level = Math.min(1, Math.abs(a.level - b.level) / 40);
   const score = Math.min(1, Math.abs(target.score.total - peer.score.total) / 35);
-  const relevantStat = target.classification.primary === "xumi" ? "magicDamage" : "attack";
+  const relevantStat = ["xumi", "task-magic", "resistant-magic", "diting"].includes(target.classification.primary)
+    ? "magicDamage"
+    : ["speed-blood"].includes(target.classification.primary)
+      ? "speed"
+      : ["tank"].includes(target.classification.primary)
+        ? "hp"
+        : "attack";
   const output = Math.min(1, Math.abs(a.stats[relevantStat] - b.stats[relevantStat]) / 500);
   const speed = Math.min(1, Math.abs(a.stats.speed - b.stats.speed) / 220);
   const model = a.model === b.model ? 0 : 0.08;

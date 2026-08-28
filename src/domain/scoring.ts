@@ -42,6 +42,68 @@ function scoreXumi(pet: PetListing): ScoreBreakdown[] {
   ];
 }
 
+function scoreMagic(pet: PetListing, classification: ClassificationResult): ScoreBreakdown[] {
+  const isResistant = classification.primary === "resistant-magic";
+  const largeSpell = ["泰山压顶", "地狱烈火", "水漫金山", "奔雷咒", "大法"];
+  if (isResistant) {
+    return [
+      item("法伤面板", scaled(pet.stats.magicDamage, 950, 1400, 20), 20, `${pet.stats.magicDamage} 法伤`),
+      item("气血面板", scaled(pet.stats.hp, 2200, 3900, 20), 20, `${pet.stats.hp} 气血`),
+      item("防御资质", scaled(pet.aptitudes.defense, 1200, 1600, 15), 15, `${pet.aptitudes.defense} 防资`),
+      item("法系技能组", skillPoints(pet, [["魔之心"], ["法术暴击"], ["法术波动"], largeSpell], 20), 20, "魔心、法暴、法波与群法"),
+      item("生存技能", skillPoints(pet, [["神佑复生"], ["防御", "招架"], ["法术防御", "幸运"]], 10), 10, "站场与抗性技能"),
+      item("成长与法资", scaled(pet.growth, 1.16, 1.3, 4) + scaled(pet.aptitudes.mana, 1900, 2900, 4), 8, "底子质量"),
+      item("内丹与装备", extras(pet, 7), 7, "成品度"),
+    ];
+  }
+  return [
+    item("法系技能组", skillPoints(pet, [["魔之心"], ["法术暴击"], ["法术波动"], ["法术连击"], largeSpell], 24), 24, "任务法宠核心技能"),
+    item("法伤面板", scaled(pet.stats.magicDamage, 900, 1400, 25), 25, `${pet.stats.magicDamage} 法伤`),
+    item("速度面板", scaled(pet.stats.speed, 180, 380, 15), 15, `${pet.stats.speed} 速度`),
+    item("气血面板", scaled(pet.stats.hp, 1400, 2800, 10), 10, `${pet.stats.hp} 气血`),
+    item("成长与法资", scaled(pet.growth, 1.16, 1.3, 5) + scaled(pet.aptitudes.mana, 1900, 2900, 5), 10, "底子质量"),
+    item("生存技能", skillPoints(pet, [["神佑复生"], ["反震"], ["感知", "驱鬼"]], 8), 8, "任务容错与功能性"),
+    item("内丹与装备", extras(pet, 8), 8, "成品度"),
+  ];
+}
+
+function scoreBloodUtility(pet: PetListing, classification: ClassificationResult): ScoreBreakdown[] {
+  if (classification.primary === "speed-blood") {
+    return [
+      item("速度面板", scaled(pet.stats.speed, 420, 1000, 30), 30, `${pet.stats.speed} 速度`),
+      item("气血面板", scaled(pet.stats.hp, 3000, 6500, 25), 25, `${pet.stats.hp} 气血`),
+      item("速度资质", scaled(pet.aptitudes.speed, 1100, 1600, 10), 10, `${pet.aptitudes.speed} 速资`),
+      item("防御资质", scaled(pet.aptitudes.defense, 1100, 1600, 8), 8, `${pet.aptitudes.defense} 防资`),
+      item("生存技能组", skillPoints(pet, [["神佑复生"], ["敏捷"], ["防御", "招架"], ["反震"], ["隐身"]], 17), 17, "高敏、生存与功能技能"),
+      item("成长", scaled(pet.growth, 1.15, 1.3, 5), 5, pet.growth.toFixed(3)),
+      item("内丹与装备", extras(pet, 5), 5, "成品度"),
+    ];
+  }
+  return [
+    item("气血面板", scaled(pet.stats.hp, 3600, 7500, 30), 30, `${pet.stats.hp} 气血`),
+    item("体力资质", scaled(pet.aptitudes.health, 3500, 6000, 15), 15, `${pet.aptitudes.health} 体资`),
+    item("防御资质", scaled(pet.aptitudes.defense, 1100, 1650, 15), 15, `${pet.aptitudes.defense} 防资`),
+    item("生存技能组", skillPoints(pet, [["神佑复生"], ["防御", "招架"], ["反震"], ["幸运"], ["隐身", "法术防御"]], 25), 25, "纯血宠核心生存技能"),
+    item("成长", scaled(pet.growth, 1.15, 1.3, 8), 8, pet.growth.toFixed(3)),
+    item("内丹与装备", extras(pet, 7), 7, "成品度"),
+  ];
+}
+
+function scoreDiting(pet: PetListing): ScoreBreakdown[] {
+  const activeSpells = [["泰山压顶"], ["地狱烈火"], ["水漫金山"], ["奔雷咒"], ["上古灵符"], ["善恶有报", "壁垒击破"]];
+  return [
+    item("观照万象", hasSkill(pet, ["观照万象"]) ? 25 : 0, 25, "谛听核心特殊技能"),
+    item("主动技能覆盖", skillPoints(pet, activeSpells, 20), 20, "观照可触发的主动技能数量"),
+    item("输出增益", hasSkill(pet, ["须弥真言", "出其不意", "高级魔之心"]) ? 10 : 0, 10, "须弥、出其不意或高魔心"),
+    item("法伤面板", scaled(pet.stats.magicDamage, 1050, 1550, 15), 15, `${pet.stats.magicDamage} 法伤`),
+    item("速度面板", scaled(pet.stats.speed, 200, 500, 10), 10, `${pet.stats.speed} 速度`),
+    item("气血面板", scaled(pet.stats.hp, 1400, 3000, 5), 5, `${pet.stats.hp} 气血`),
+    item("成长与法资", scaled(pet.growth, 1.18, 1.3, 4) + scaled(pet.aptitudes.mana, 2100, 3000, 4), 8, "底子质量"),
+    item("内丹与装备", extras(pet, 5), 5, "成品度"),
+    item("特性", pet.trait?.name ? 2 : 0, 2, pet.trait?.name ?? "无特性"),
+  ];
+}
+
 function scoreSpecialAttack(pet: PetListing, classification: ClassificationResult): ScoreBreakdown[] {
   const specialName = classification.primary === "shane" ? "善恶有报" : classification.primary === "lipi" ? "力劈华山" : "壁垒击破";
   return [
@@ -84,8 +146,14 @@ function scoreAttack(pet: PetListing, classification: ClassificationResult): Sco
 
 export function scorePet(pet: PetListing, classification: ClassificationResult): ScoreResult {
   const breakdown =
-    classification.primary === "xumi"
+    classification.primary === "diting"
+      ? scoreDiting(pet)
+      : classification.primary === "xumi"
       ? scoreXumi(pet)
+      : ["task-magic", "resistant-magic"].includes(classification.primary)
+        ? scoreMagic(pet, classification)
+        : ["speed-blood", "tank"].includes(classification.primary)
+          ? scoreBloodUtility(pet, classification)
       : ["shane", "lipi", "barrier"].includes(classification.primary)
         ? scoreSpecialAttack(pet, classification)
         : scoreAttack(pet, classification);

@@ -1,8 +1,13 @@
 export type PetCategory =
   | "xumi"
+  | "task-magic"
+  | "resistant-magic"
   | "blood-attack"
   | "all-out"
   | "resistant-attack"
+  | "speed-blood"
+  | "tank"
+  | "diting"
   | "shane"
   | "lipi"
   | "barrier"
@@ -130,9 +135,14 @@ export type SortKey =
 
 export const CATEGORY_LABELS: Record<PetCategory, string> = {
   xumi: "须弥法宠",
+  "task-magic": "任务法宠",
+  "resistant-magic": "耐法",
   "blood-attack": "任务血攻",
   "all-out": "全力攻宠",
   "resistant-attack": "耐攻",
+  "speed-blood": "配速血宠",
+  tank: "纯血宠",
+  diting: "谛听",
   shane: "善恶",
   lipi: "力劈",
   barrier: "壁垒",

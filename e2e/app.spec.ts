@@ -21,3 +21,12 @@ test("imports a manual listing without network scraping", async ({ page }) => {
   await expect(page.getByText("新宝宝")).toBeVisible();
   await expect(page.getByText("已导入")).toBeVisible();
 });
+
+test("scores speed-blood pets with their own workflow", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /高速配速血宠/ }).click();
+  await expect(page.getByRole("row").nth(1)).toContainText("配速血宠");
+  await page.getByRole("button", { name: /详情/ }).first().click();
+  await expect(page.getByRole("dialog", { name: /详情/ })).toContainText("速度资质");
+  await expect(page.getByRole("dialog", { name: /详情/ })).toContainText("生存技能组");
+});

@@ -35,4 +35,12 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "收藏 1" }));
     expect(screen.getAllByRole("row")).toHaveLength(2);
   });
+
+  it("supports a speed-blood preset instead of only xumi", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /高速配速血宠/ }));
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.textContent?.includes("配速血宠"))).toBe(true);
+  });
 });

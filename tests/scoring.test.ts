@@ -20,4 +20,16 @@ describe("scorePet", () => {
       scorePet(entry, classifyPet(entry)).total,
     );
   });
+
+  it.each([
+    ["magic-01", "法系技能组"],
+    ["resmagic-01", "防御资质"],
+    ["speed-01", "速度资质"],
+    ["tank-01", "体力资质"],
+    ["diting-01", "观照万象"],
+  ])("uses a dedicated scorecard for %s", (id, expectedRow) => {
+    const pet = samplePets.find((item) => item.id === id)!;
+    const score = scorePet(pet, classifyPet(pet));
+    expect(score.breakdown.map((row) => row.label)).toContain(expectedRow);
+  });
 });
