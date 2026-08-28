@@ -3,8 +3,11 @@ import { expect, test } from "@playwright/test";
 test("filters, sorts and shows valuation details", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /把几百只宝宝/ })).toBeVisible();
-  await page.getByRole("checkbox", { name: /须弥真言必选/ }).check();
+  await page.getByRole("button", { name: /109 五开须弥/ }).click();
   await expect(page.getByRole("row").nth(1)).toContainText("须弥");
+  await page.getByRole("button", { name: "收藏 青瓷·高速须弥" }).click();
+  await page.getByRole("button", { name: "收藏 1" }).click();
+  await expect(page.getByRole("row")).toHaveCount(2);
   await page.getByLabel("排序方式").selectOption("score");
   await page.getByRole("button", { name: /详情/ }).first().click();
   await expect(page.getByRole("dialog", { name: /详情/ })).toContainText("模型估价");

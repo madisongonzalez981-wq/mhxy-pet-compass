@@ -19,4 +19,20 @@ describe("App", () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.textContent?.includes("须弥"))).toBe(true);
   });
+
+  it("applies the 109 xumi preset in one click", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /109 五开须弥/ }));
+    expect(screen.getByRole("checkbox", { name: /须弥真言必选/ })).toBeChecked();
+    expect(screen.getByRole("spinbutton", { name: /预算上限/ })).toHaveValue(700);
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows.every((row) => row.textContent?.includes("须弥"))).toBe(true);
+  });
+
+  it("can save and isolate favorite listings", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "收藏 青瓷·高速须弥" }));
+    fireEvent.click(screen.getByRole("button", { name: "收藏 1" }));
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+  });
 });

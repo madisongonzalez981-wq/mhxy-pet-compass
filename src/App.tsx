@@ -13,8 +13,28 @@ import {
 } from "./types";
 
 const STORAGE_KEY = "ling-shou-compass-imports-v1";
+const FAVORITES_KEY = "ling-shou-compass-favorites-v1";
 const categories = Object.keys(CATEGORY_LABELS) as PetCategory[];
 const money = (value: number) => `¥${value.toLocaleString("zh-CN")}`;
+
+const XUMI_109_PRESET: FilterState = {
+  ...DEFAULT_FILTERS,
+  maxPrice: 700,
+  maxLevel: 119,
+  requireXumi: true,
+  minSpeed: 300,
+  minMagicDamage: 1250,
+  requiredSkills: ["魔之心"],
+  minScore: 75,
+};
+
+const BLOOD_ATTACK_109_PRESET: FilterState = {
+  ...DEFAULT_FILTERS,
+  categories: ["blood-attack"],
+  maxPrice: 650,
+  maxLevel: 119,
+  minScore: 70,
+};
 
 function readStoredPets(): PetListing[] {
   try {
@@ -23,6 +43,25 @@ function readStoredPets(): PetListing[] {
   } catch {
     return [];
   }
+}
+
+function readStoredFavorites(): string[] {
+  try {
+    const value = localStorage.getItem(FAVORITES_KEY);
+    return value ? (JSON.parse(value) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function downloadListings(items: PetListing[]) {
+  const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `灵兽罗盘数据-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 function RangeField({
@@ -66,7 +105,19 @@ function ScoreRing({ value }: { value: number }) {
   );
 }
 
-function DetailPanel({ item, onClose }: { item: EvaluatedPet; onClose: () => void }) {
+function DetailPanel({
+  item,
+  onClose,
+  isFavorite,
+  onToggleFavorite,
+  onDelete,
+}: {
+  item: EvaluatedPet;
+  onClose: () => void;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
+  onDelete?: () => void;
+}) {
   const { listing: pet, score, valuation, classification } = item;
   return (
     <div className="drawer-backdrop" role="presentation" onMouseDown={onClose}>
@@ -115,6 +166,10 @@ function DetailPanel({ item, onClose }: { item: EvaluatedPet; onClose: () => voi
           </div>
         </section>
 
+        <div className="drawer-actions">
+          <button className={isFavorite ? "secondary-action active" : "secondary-action"} onClick={onToggleFavorite}>{isFavorite ? "★ 已加入收藏" : "☆ 加入收藏"}</button>
+          {onDelete && <button className="danger-action" onClick={() => window.confirm(`确定移除“${pet.name}”的本地记录吗？`) && onDelete()}>移除本地记录</button>}
+        </div>
         <div className="drawer-note">估价仅依据当前导入样本和规则模型，不代表真实成交价。购买前请复核技能、属性、宠装与商品状态。</div>
         {pet.url && <a className="primary-action full" href={pet.url} target="_blank" rel="noreferrer">打开商品链接 ↗</a>}
       </aside>
@@ -158,13 +213,16 @@ function ImportDialog({
 
 export default function App() {
   const [customPets, setCustomPets] = useState<PetListing[]>(readStoredPets);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(readStoredFavorites);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [sort, setSort] = useState<SortKey>("value");
+  const [viewMode, setViewMode] = useState<"all" | "custom" | "favorites">("all");
   const [selected, setSelected] = useState<EvaluatedPet | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(customPets)), [customPets]);
+  useEffect(() => localStorage.setItem(FAVORITES_KEY, JSON.stringify(favoriteIds)), [favoriteIds]);
   useEffect(() => {
     const close = (event: KeyboardEvent) => event.key === "Escape" && (setSelected(null), setShowImport(false));
     window.addEventListener("keydown", close);
@@ -172,12 +230,33 @@ export default function App() {
   }, []);
 
   const evaluated = useMemo(() => evaluateListings([...samplePets, ...customPets]), [customPets]);
-  const visible = useMemo(() => sortPets(filterPets(evaluated, filters), sort), [evaluated, filters, sort]);
+  const viewPool = useMemo(
+    () => evaluated.filter((item) => viewMode === "all" || (viewMode === "custom" ? item.listing.source === "import" : favoriteIds.includes(item.listing.id))),
+    [evaluated, favoriteIds, viewMode],
+  );
+  const visible = useMemo(() => sortPets(filterPets(viewPool, filters), sort), [viewPool, filters, sort]);
   const bargains = evaluated.filter((item) => item.valuation.undervaluedPercent >= 12 && item.score.total >= 75);
   const averageIndex = Math.round(evaluated.reduce((sum, item) => sum + item.valuation.valueIndex, 0) / evaluated.length);
   const update = <K extends keyof FilterState>(key: K, value: FilterState[K]) => setFilters((current) => ({ ...current, [key]: value }));
   const toggleCategory = (category: PetCategory) => update("categories", filters.categories.includes(category) ? filters.categories.filter((item) => item !== category) : [...filters.categories, category]);
-  const addImported = (items: PetListing[]) => setCustomPets((current) => [...items.map((item) => ({ ...item, source: "import" as const })), ...current]);
+  const addImported = (items: PetListing[]) => setCustomPets((current) => {
+    const incoming = items.map((item) => ({ ...item, source: "import" as const }));
+    const incomingIds = new Set(incoming.map((item) => item.id));
+    const incomingUrls = new Set(incoming.map((item) => item.url).filter(Boolean));
+    return [...incoming, ...current.filter((item) => !incomingIds.has(item.id) && (!item.url || !incomingUrls.has(item.url)))];
+  });
+  const toggleFavorite = (id: string) => setFavoriteIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  const applyPreset = (preset: FilterState) => {
+    setFilters(preset);
+    setSort("value");
+    setViewMode("all");
+    document.getElementById("market")?.scrollIntoView?.({ behavior: "smooth" });
+  };
+  const deleteImported = (id: string) => {
+    setCustomPets((current) => current.filter((item) => item.id !== id));
+    setFavoriteIds((current) => current.filter((item) => item !== id));
+    setSelected(null);
+  };
 
   return (
     <div className={filters.bargainMode ? "app bargain-active" : "app"}>
@@ -204,10 +283,20 @@ export default function App() {
           <div><span>估价方式</span><strong className="method-label">同类近邻</strong><small>规则评分 + 加权中位数</small></div>
         </section>
 
+        <section className="quick-start" aria-label="快捷方案">
+          <div><span className="eyebrow">快捷方案</span><h2>按常用目标直接开始</h2><p>预设只改变筛选条件，不会修改你的导入数据。</p></div>
+          <div className="quick-actions">
+            <button onClick={() => applyPreset(XUMI_109_PRESET)}><i>法</i><span><b>109 五开须弥</b><small>≤700 · 速度≥300 · 法伤≥1250</small></span></button>
+            <button onClick={() => applyPreset(BLOOD_ATTACK_109_PRESET)}><i>攻</i><span><b>109 任务血攻</b><small>≤650 · 评分≥70</small></span></button>
+            <button onClick={() => setShowImport(true)}><i>＋</i><span><b>导入藏宝阁商品</b><small>JSON、表格或复制文本</small></span></button>
+            <button disabled={customPets.length === 0} onClick={() => downloadListings(customPets)}><i>↓</i><span><b>导出我的数据</b><small>{customPets.length ? `${customPets.length} 条本地记录` : "暂无可导出记录"}</small></span></button>
+          </div>
+        </section>
+
         <section className="workspace" id="market">
           <button className="mobile-filter-button" onClick={() => setSidebarOpen((value) => !value)}>☷ 筛选条件</button>
           <aside className={`filters ${sidebarOpen ? "open" : ""}`}>
-            <div className="filter-title"><div><span>筛选器</span><small>{visible.length} / {evaluated.length} 只符合</small></div><button onClick={() => setFilters(DEFAULT_FILTERS)}>重置</button></div>
+            <div className="filter-title"><div><span>筛选器</span><small>{visible.length} / {viewPool.length} 只符合</small></div><button onClick={() => setFilters(DEFAULT_FILTERS)}>重置</button></div>
             <label className="search-box"><span>⌕</span><input aria-label="搜索召唤兽" placeholder="名称、造型或技能" value={filters.query} onChange={(event) => update("query", event.target.value)} /></label>
 
             <div className="filter-group"><h3>流派</h3><div className="category-chips">{categories.filter((category) => category !== "general").map((category) => <button key={category} className={filters.categories.includes(category) ? "active" : ""} onClick={() => toggleCategory(category)}>{CATEGORY_LABELS[category]}</button>)}</div></div>
@@ -222,14 +311,14 @@ export default function App() {
           </aside>
 
           <div className="market-panel">
-            <div className="market-head"><div><span className="eyebrow">实时结果</span><h2>{filters.bargainMode ? "捡漏候选" : "召唤兽市场"}</h2><p>估价随当前样本自动重算，结果仅供比价。</p></div><label>排序<select aria-label="排序方式" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}><option value="value">性价比优先</option><option value="score">评分优先</option><option value="price-low">价格从低到高</option><option value="price-high">价格从高到低</option><option value="speed">速度优先</option><option value="magicDamage">法伤优先</option></select></label></div>
+            <div className="market-head"><div><span className="eyebrow">实时结果</span><h2>{filters.bargainMode ? "捡漏候选" : "召唤兽市场"}</h2><p>估价始终使用全部样本；这里可以只看导入或收藏商品。</p></div><div className="market-controls"><div className="view-tabs" aria-label="数据范围"><button className={viewMode === "all" ? "active" : ""} onClick={() => setViewMode("all")}>全部</button><button className={viewMode === "custom" ? "active" : ""} onClick={() => setViewMode("custom")}>我的 {customPets.length}</button><button className={viewMode === "favorites" ? "active" : ""} onClick={() => setViewMode("favorites")}>收藏 {favoriteIds.length}</button></div><label>排序<select aria-label="排序方式" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}><option value="value">性价比优先</option><option value="score">评分优先</option><option value="price-low">价格从低到高</option><option value="price-high">价格从高到低</option><option value="speed">速度优先</option><option value="magicDamage">法伤优先</option></select></label></div></div>
 
             <div className="pet-table" role="table" aria-label="召唤兽估价列表">
               <div className="table-header" role="row"><span>召唤兽</span><span>核心面板</span><span>挂牌 / 估价</span><span>性价比</span><span>综合评分</span><span /></div>
               {visible.map((item) => {
                 const pet = item.listing;
                 return <article className="pet-row" role="row" key={pet.id}>
-                  <div className="pet-identity"><div className={`pet-avatar cat-${item.classification.primary}`}><span>{pet.model.slice(0, 1)}</span></div><div><div className="pet-name"><strong>{pet.name}</strong>{pet.source === "import" && <i>已导入</i>}</div><span>{pet.model} · {pet.level}级 · {CATEGORY_LABELS[item.classification.primary]}</span><div className="mini-skills">{pet.specialSkills.slice(0, 1).map((skill) => <b key={skill}>{skill}</b>)}{pet.skills.slice(0, 3).map((skill) => <em key={skill}>{skill.replace("高级", "高")}</em>)}</div></div></div>
+                  <div className="pet-identity"><div className={`pet-avatar cat-${item.classification.primary}`}><span>{pet.model.slice(0, 1)}</span></div><div><div className="pet-name"><strong>{pet.name}</strong>{pet.source === "import" && <i>已导入</i>}<button className={favoriteIds.includes(pet.id) ? "favorite-button active" : "favorite-button"} aria-label={`${favoriteIds.includes(pet.id) ? "取消收藏" : "收藏"} ${pet.name}`} onClick={() => toggleFavorite(pet.id)}>{favoriteIds.includes(pet.id) ? "★" : "☆"}</button></div><span>{pet.model} · {pet.level}级 · {CATEGORY_LABELS[item.classification.primary]}</span><div className="mini-skills">{pet.specialSkills.slice(0, 1).map((skill) => <b key={skill}>{skill}</b>)}{pet.skills.slice(0, 3).map((skill) => <em key={skill}>{skill.replace("高级", "高")}</em>)}</div></div></div>
                   <div className="stat-stack"><span><small>气血</small><b>{pet.stats.hp}</b></span><span><small>攻击</small><b>{pet.stats.attack}</b></span><span><small>法伤</small><b>{pet.stats.magicDamage}</b></span><span><small>速度</small><b>{pet.stats.speed}</b></span></div>
                   <div className="price-stack"><strong>{money(pet.price)}</strong><span>估 {money(item.valuation.estimate)}</span><small>{item.valuation.confidence}置信 · {item.valuation.comparableCount} 个近邻</small></div>
                   <div className={`value-badge ${item.valuation.valueIndex >= 115 ? "hot" : item.valuation.valueIndex < 95 ? "cold" : ""}`}><strong>{item.valuation.valueIndex}</strong><span>性价比指数</span><small>{item.valuation.undervaluedPercent > 0 ? `低估 ${item.valuation.undervaluedPercent}%` : `溢价 ${Math.abs(item.valuation.undervaluedPercent)}%`}</small></div>
@@ -246,7 +335,7 @@ export default function App() {
       </main>
 
       <footer><div className="brand"><span className="brand-mark">灵</span><div><strong>灵兽罗盘</strong><small>买之前，先让数据说话。</small></div></div><span>本工具与网易、梦幻西游及藏宝阁无隶属或合作关系。</span></footer>
-      {selected && <DetailPanel item={selected} onClose={() => setSelected(null)} />}
+      {selected && <DetailPanel item={selected} onClose={() => setSelected(null)} isFavorite={favoriteIds.includes(selected.listing.id)} onToggleFavorite={() => toggleFavorite(selected.listing.id)} onDelete={selected.listing.source === "import" ? () => deleteImported(selected.listing.id) : undefined} />}
       {showImport && <ImportDialog onClose={() => setShowImport(false)} onImport={addImported} />}
     </div>
   );
