@@ -8,6 +8,7 @@ describe("App", () => {
   it("renders the market and opens the import dialog", () => {
     render(<App />);
     expect(screen.getByText("召唤兽市场")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "链接估价" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /导入商品/ }));
     expect(screen.getByRole("dialog", { name: "导入召唤兽" })).toBeInTheDocument();
   });
@@ -42,5 +43,18 @@ describe("App", () => {
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.textContent?.includes("配速血宠"))).toBe(true);
+  });
+
+  it("shows an expired-message returned by the link reader", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: "该商品已失效：该商品信息已过期" }), {
+      status: 410,
+      headers: { "Content-Type": "application/json" },
+    });
+    render(<App />);
+    fireEvent.change(screen.getByRole("textbox", { name: "藏宝阁商品链接" }), { target: { value: "https://xyq-m.cbg.163.com/cgi/mweb/equip/982/demo" } });
+    fireEvent.click(screen.getByRole("button", { name: "读取并估价" }));
+    expect(await screen.findByText(/商品信息已过期/)).toBeInTheDocument();
+    globalThis.fetch = originalFetch;
   });
 });

@@ -229,6 +229,42 @@ function ImportDialog({
   );
 }
 
+function LinkEstimateBox({
+  onImport,
+  onManualImport,
+}: {
+  onImport: (pet: PetListing) => void;
+  onManualImport: () => void;
+}) {
+  const [url, setUrl] = useState("");
+  const [status, setStatus] = useState<{ type: "idle" | "loading" | "error" | "success"; message: string }>({ type: "idle", message: "" });
+  const submit = async () => {
+    if (!url.trim()) {
+      setStatus({ type: "error", message: "请先粘贴藏宝阁召唤兽商品链接" });
+      return;
+    }
+    setStatus({ type: "loading", message: "正在读取该商品的公开详情…" });
+    try {
+      const response = await fetch(`/api/cbg-link?url=${encodeURIComponent(url.trim())}`);
+      const result = await response.json() as { pet?: PetListing; notice?: string; error?: string };
+      if (!response.ok || !result.pet) throw new Error(result.error || "没有读取到召唤兽数据");
+      setStatus({ type: "success", message: result.notice || "读取成功，已加入本地估价列表" });
+      onImport(result.pet);
+    } catch (reason) {
+      setStatus({ type: "error", message: reason instanceof Error ? reason.message : "链接读取失败" });
+    }
+  };
+  return (
+    <section className="link-estimator" id="link-estimate" aria-label="链接估价">
+      <div className="link-estimator-copy"><span className="eyebrow">一键估价</span><h2>粘贴藏宝阁链接，直接评分估价</h2><p>仅访问这一条官方分享商品，不携带登录信息，也不会批量扫描。失效、登录受限或非召唤兽链接会停止读取。</p></div>
+      <div className="link-estimator-form">
+        <label><span>藏宝阁商品链接</span><div><input id="cbg-link-input" aria-label="藏宝阁商品链接" value={url} onChange={(event) => { setUrl(event.target.value); setStatus({ type: "idle", message: "" }); }} placeholder="https://xyq-m.cbg.163.com/cgi/mweb/equip/…" /><button onClick={submit} disabled={status.type === "loading"}>{status.type === "loading" ? "读取中…" : "读取并估价"}</button></div></label>
+        {status.type !== "idle" && <div className={`link-status ${status.type}`} role="status">{status.message}{status.type === "error" && <button onClick={onManualImport}>改用手动导入</button>}</div>}
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const [customPets, setCustomPets] = useState<PetListing[]>(readStoredPets);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(readStoredFavorites);
@@ -275,6 +311,14 @@ export default function App() {
     setFavoriteIds((current) => current.filter((item) => item !== id));
     setSelected(null);
   };
+  const importFromLink = (pet: PetListing) => {
+    const next = [pet, ...customPets.filter((item) => item.id !== pet.id && (!pet.url || item.url !== pet.url))];
+    setCustomPets(next);
+    setFilters(DEFAULT_FILTERS);
+    setViewMode("custom");
+    const item = evaluateListings([...samplePets, ...next]).find((candidate) => candidate.listing.id === pet.id);
+    if (item) setSelected(item);
+  };
 
   return (
     <div className={filters.bargainMode ? "app bargain-active" : "app"}>
@@ -289,7 +333,7 @@ export default function App() {
             <span className="eyebrow">109 五开 · 任务宠选购台</span>
             <h1>把几百只宝宝，<br /><em>缩成真正值得看的几只。</em></h1>
             <p>自动识别须弥、普通法宠、耐法、血攻、全力、耐攻、配速、纯血与特殊召唤兽。每种流派单独评分，再按同类样本估价。</p>
-            <div className="hero-actions"><button className="primary-action" onClick={() => document.getElementById("market")?.scrollIntoView({ behavior: "smooth" })}>开始筛选</button><button className="text-action" onClick={() => setShowImport(true)}>粘贴一只宝宝 →</button></div>
+            <div className="hero-actions"><button className="primary-action" onClick={() => document.getElementById("market")?.scrollIntoView({ behavior: "smooth" })}>开始筛选</button><button className="text-action" onClick={() => { document.getElementById("link-estimate")?.scrollIntoView({ behavior: "smooth" }); window.setTimeout(() => document.getElementById("cbg-link-input")?.focus(), 350); }}>粘贴链接估价 →</button></div>
           </div>
           <div className="hero-orbit" aria-hidden="true"><div className="orbital-ring ring-one" /><div className="orbital-ring ring-two" /><div className="compass-core"><span>性价比</span><strong>{Math.max(...evaluated.map((item) => item.valuation.valueIndex))}</strong><small>当前最高指数</small></div><i className="spark s1" /><i className="spark s2" /><i className="spark s3" /></div>
         </section>
@@ -300,6 +344,8 @@ export default function App() {
           <div><span>市场均值</span><strong>{averageIndex}</strong><small>性价比指数 · 100为正常</small></div>
           <div><span>估价方式</span><strong className="method-label">同类近邻</strong><small>规则评分 + 加权中位数</small></div>
         </section>
+
+        <LinkEstimateBox onImport={importFromLink} onManualImport={() => setShowImport(true)} />
 
         <section className="quick-start" aria-label="快捷方案">
           <div><span className="eyebrow">快捷方案</span><h2>按常用目标直接开始</h2><p>预设只改变筛选条件，不会修改你的导入数据。</p></div>
@@ -351,7 +397,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="method-section" id="method"><span className="eyebrow">方法与边界</span><h2>它怎么判断一只宝宝值不值？</h2><div className="method-grid"><article><i>01</i><h3>先识别流派</h3><p>特殊技能优先，结合气血、攻击、防资和技能组识别任务定位，避免须弥和攻宠共用一把尺。</p></article><article><i>02</i><h3>再做规则评分</h3><p>须弥重点看须弥、高魔心、大法、法伤与速度；攻宠则转向攻击、生存、技能组和底子。</p></article><article><i>03</i><h3>最后找同类估价</h3><p>寻找类别、等级、面板和评分接近的商品，用相似度加权中位数估价，减少单个异常价影响。</p></article></div><div className="method-disclaimer"><b>第一版数据边界</b><p>系统只分析你明确导入或页面内置的演示数据，不调用藏宝阁未授权接口，也不会代替你登录。真实使用时请从已登录页面复制可见数据后导入。</p></div></section>
+        <section className="method-section" id="method"><span className="eyebrow">方法与边界</span><h2>它怎么判断一只宝宝值不值？</h2><div className="method-grid"><article><i>01</i><h3>先识别流派</h3><p>特殊技能优先，结合气血、攻击、防资和技能组识别任务定位，避免须弥和攻宠共用一把尺。</p></article><article><i>02</i><h3>再做规则评分</h3><p>须弥重点看须弥、高魔心、大法、法伤与速度；攻宠则转向攻击、生存、技能组和底子。</p></article><article><i>03</i><h3>最后找同类估价</h3><p>寻找类别、等级、面板和评分接近的商品，用相似度加权中位数估价，减少单个异常价影响。</p></article></div><div className="method-disclaimer"><b>链接读取边界</b><p>链接估价只请求你主动粘贴的藏宝阁官方分享商品公开详情，不携带账号 Cookie、不批量扫描，也不绕过登录或验证码。页面失效或读取受限时请改用手动导入。</p></div></section>
       </main>
 
       <footer><div className="brand"><span className="brand-mark">灵</span><div><strong>灵兽罗盘</strong><small>买之前，先让数据说话。</small></div></div><span>本工具与网易、梦幻西游及藏宝阁无隶属或合作关系。</span></footer>
